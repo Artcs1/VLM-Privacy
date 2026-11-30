@@ -126,3 +126,8 @@ If you use this model in your research, please consider citing:
 ### 🛠️ In Progress
 - **TODO**: Provide a deploy with gradio
 - **TODO**: Create a docker to simplify the installation
+
+## 📄 License
+
+This code is released under the [Apache License 2.0](LICENSE). Third-party code in `ppocr/` and `model/` keeps its own
+license; see [NOTICE](NOTICE).

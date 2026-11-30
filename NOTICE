@@ -1,0 +1,20 @@
+VLM-Privacy (FiG-Priv)
+Copyright 2025 Jeffri Murrugarra-LLerena and Hal Daumé III
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party code, which keeps its own copyright and license:
+
+- ppocr/                      PaddleOCR, Copyright (c) PaddlePaddle Authors, Apache License 2.0; minimally adapted
+                              for this project (see ppocr/NOTICE.md)
+                              https://github.com/PaddlePaddle/PaddleOCR
+- model/ (EVF-SAM wrappers)   EVF-SAM, Copyright (c) hustvl, Apache License 2.0
+                              https://github.com/hustvl/EVF-SAM
+- model/segment_anything/     Segment Anything, Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0
+                              https://github.com/facebookresearch/segment-anything
+- model/segment_anything_2/   SAM 2, Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0
+                              https://github.com/facebookresearch/sam2
+- model/EfficientSAM/         EfficientSAM, Copyright (c) Meta Platforms, Inc. and affiliates, Apache License 2.0
+                              https://github.com/yformer/EfficientSAM
+- model/unilm/beit3/          BEiT-3 (microsoft/unilm), Copyright (c) Microsoft Corporation, MIT License
+                              https://github.com/microsoft/unilm
