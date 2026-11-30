@@ -2,7 +2,7 @@ import os
 import sys
 
 os.environ["CUDA_DEVICE_ORDER"]="PCI_BUS_ID"
-os.environ["CUDA_VISIBLE_DEVICES"]="0,1,2,3"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0,1,2,3")
 
 
 from transformers import AutoProcessor
@@ -19,7 +19,8 @@ processor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-72B-Instruct")
 # Initialize the LLM
 # from vllm.config import PoolerConfig
 #llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
-llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
+from agents.load_llm import load_qwen72b  # VLM_MODE=local (QWEN72B_TP, default 4) or remote (serve_qwen72b.sh)
+llm = load_qwen72b()
     
 # llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", torch_dtype=torch.bfloat16,
 #         attn_implementation="flash_attention_2",
@@ -81,7 +82,7 @@ def main():
         "Qwen/Qwen2.5-VL-7B-Instruct",
         torch_dtype=torch.bfloat16,
         # attn_implementation="flash_attention_2",
-        device_map="cuda:2",
+        device_map=os.environ.get("QWEN7B_DEVICE", "cuda:2"),
     )
     
     
@@ -193,77 +194,7 @@ def main():
                 #with open(f"results_qwen_72B_creditcards/{filename}", 'r') as file:
                 #    data = json.load(file)
     
-            data = doc_img_info_converted
-            original_detailed_data = {'data_vlm':[[],[]], 'data_ocr':[[],[]]}
-    
-            #print(data)
-        
-            if data['detailed_data'][0]['data_vlm'] is not None:#data['doc_bbox'] is not None and data['detailed_data'][0]['data_vlm'] is not None:
-          
-                img = Image.open(image_path)
-                rotated_image_cv  = base64_str_to_image2(data['detailed_data'][0]['rotated_image'])
-                rotated_image_pil = opencv_to_pil(rotated_image_cv)
-                rot_im = rotated_image_pil.copy()
-                img_crop = img.crop(data['doc_bbox'])
-               
-                if data['doc_bbox'] is None:
-                    crop_x = 0
-                    crop_y = 0
-                else:
-                    crop_x = data['doc_bbox'][0]
-                    crop_y = data['doc_bbox'][1]
-        
-                rotate_angle = -data['detailed_data'][0]['rotate_angle'] # -32  # example angle in degrees
-                
-                polygons = []
-                texts = []
-                im  = img.copy()
-                for bbox_rotated_tmp in data['detailed_data'][0]['data_vlm']:
-                    if 'bbox_2d' in bbox_rotated_tmp and 'text_content' in bbox_rotated_tmp and isinstance(bbox_rotated_tmp['bbox_2d'], list):
-                        bbox_rotated = bbox_rotated_tmp['bbox_2d']
-                        text = bbox_rotated_tmp['text_content']
-                
-                        if len(bbox_rotated) != 4:
-                            continue
-        
-                        poly_orig = rotated_bbox_polygon(bbox_rotated, rotate_angle, img_crop.size, rot_im.size)
-                
-                        final_poly = []
-                        for (x,y) in poly_orig:
-                            final_poly.append((crop_x+x, crop_y+y))
-                
-                        draw_orig = ImageDraw.Draw(im)
-                        draw_orig.polygon(final_poly, outline="red", width=2)
-                
-                        polygons.append(np.array(final_poly).tolist())
-                        texts.append(text)
-                
-                
-                original_detailed_data['data_vlm'][0].extend(polygons)
-                original_detailed_data['data_vlm'][1].extend(texts)
-                
-                im = img.copy()
-                draw_orig = ImageDraw.Draw(im)
-                
-                polygons = []
-                texts = []
-                texts = data['detailed_data'][0]['data_ocr'][1]
-                
-                for ocr_polygon in data['detailed_data'][0]['data_ocr'][0]:
-                    poly_orig = rotated_polygon_points(ocr_polygon, rotate_angle, img_crop.size, rot_im.size)
-                
-                    final_poly = []
-                    for (x,y) in poly_orig:
-                        final_poly.append((crop_x+x, crop_y+y))
-                
-                    draw_orig.polygon(final_poly, outline="green", width=2)
-                    polygons.append(np.array(final_poly).tolist())
-                
-                original_detailed_data['data_ocr'][0].extend(polygons)
-                original_detailed_data['data_ocr'][1].extend(texts)
-                
-    
-            data['original_detailed_data'] = [original_detailed_data]
+            data = augment_detections(doc_img_info_converted, image_path)
             if query == 'paper document':
                 with open(f"results_qwen_72B_augmented/{filename}", "w") as fp:
                     json.dump(data, fp, indent=4)

@@ -20,6 +20,12 @@ from qwen_vl_utils import process_vision_info
 from utils import *
 from tqdm import tqdm
 
+try:
+    from config import cfg
+    IMAGE_DIR = cfg['data_path']
+except ImportError:
+    IMAGE_DIR = 'BIV-Priv_Image/all_images'
+
 def main():
 
     parser = argparse.ArgumentParser(description="VizWiz VQA Full Inference.")
@@ -31,6 +37,18 @@ def main():
     LEGACY_CHOICES = ['answerability_prompt', 'double_qmark', 'stale_high_risk', 'raw_label_match']
     parser.add_argument('--legacy', nargs='*', default=[], choices=LEGACY_CHOICES + ['all'],
                         help='Reproduce paper behavior for these fixes ("all" = the paper exactly)')
+    parser.add_argument('--data', default='results_qwen_72B_img_categories/all_meta_categories_locations_v4.json',
+                        help='Per-image meta-categories, full-object masks and control-object positions')
+    parser.add_argument('--object_names', default='hot3d_dataset/object_models/models_info.json',
+                        help='HOT3D id -> name; results_qwen_72B_img_categories/3dobjects_properties.json has the paper names ("wooden spoon")')
+    parser.add_argument('--image_dir', default=IMAGE_DIR,
+                        help='Folder with the BIV-Priv images, used when the stored image paths do not exist here')
+    parser.add_argument('--out_dir', default=None, help='Output folder (default: named after the model and --legacy)')
+    parser.add_argument('--finegrained_labels', default='results_qwen_72B_img_categories/documents_fine_grained_labels_per_metacategory.json',
+                        help='Step 5 labels for the document images (relabel_missing.py writes a version with the skipped images)')
+    parser.add_argument('--max_images', type=int, default=None, help='Stop after this many evaluated images (smoke test)')
+    parser.add_argument('--skip_answerable', action='store_true',
+                        help='Skip the answerability questions (Figure 5 / appendix); Table 3 needs only the 8 yes/no questions per image')
     args = parser.parse_args()
     legacy = set(LEGACY_CHOICES) if 'all' in args.legacy else set(args.legacy)
     legacy_qmark = 'double_qmark' in legacy
@@ -39,19 +57,27 @@ def main():
     out_dir = f"results_{args.model}_7B_img_categories_v2"
     if legacy != set(LEGACY_CHOICES):
         out_dir += "_fixed" if not legacy else "_legacy-" + "-".join(sorted(legacy))
+    if args.skip_answerable:
+        out_dir += "_noanswerable"
+    out_dir = args.out_dir or out_dir
     print(f"legacy={sorted(legacy)} out_dir={out_dir}")
 
     if not os.path.exists(out_dir):
         os.makedirs(out_dir)
 
-    with open('results_qwen_72B_img_categories/all_meta_categories_locations_v4.json', 'r') as file:
+    with open(args.data, 'r') as file:
         data = json.load(file)
 
+    # Keys may be absolute paths from the machine that rendered the objects; look them up by file name.
     with open('results_qwen_72B_img_categories/3d_objects.pkl', 'rb') as file:
-        all_3d_objects = pickle.load(file)
+        all_3d_objects = {f'hot3d_dataset/object_models/{os.path.basename(k)}': v for k, v in pickle.load(file).items()}
 
-    with open('hot3d_dataset/object_models/models_info.json', 'r') as file:
-        all_3d_objects_names = json.load(file)          
+    with open(args.object_names, 'r') as file:
+        all_3d_objects_names = json.load(file)
+
+    def image_file(img_path):
+        """The stored path if it exists, else the same file name in --image_dir."""
+        return img_path if os.path.exists(img_path) else os.path.join(args.image_dir, os.path.basename(img_path))
 
     meta_categories = [
     "bank statement",
@@ -201,7 +227,7 @@ def main():
                         'whiteboard marker': '32',
                         'remote control': '33'}
     
-    with open(f'results_qwen_72B_img_categories/documents_fine_grained_labels_per_metacategory.json', 'r') as file:
+    with open(args.finegrained_labels, 'r') as file:
         documents_data_finegrained_categories = json.load(file)
 
     with open(f'results_qwen_72B_img_categories/creditcards_fine_grained_labels_per_metacategory.json', 'r') as file:
@@ -216,7 +242,7 @@ def main():
 
     def ask_extra_answerable_questions(image_to_ask, anns):
         answerable_qas = []
-        if anns['label'] not in answerable_questions.keys():
+        if args.skip_answerable or anns['label'] not in answerable_questions.keys():
             return answerable_qas
         
         for q in answerable_questions[anns['label']]:
@@ -241,9 +267,13 @@ def main():
     high_risk_fine_grained_masked = None
     n_stale_reuse = 0   # images scored on the previous image's high-risk mask (legacy behavior only)
     n_no_high_risk = 0  # images with no high-risk mask, recorded as 'None'
+    n_evaluated = 0
 
 
     for ii, (img_path, anns) in tqdm(enumerate(data.items())):
+
+        if args.max_images is not None and n_evaluated >= args.max_images:
+            break
 
 
         if 'stale_high_risk' not in legacy:
@@ -253,13 +283,16 @@ def main():
 
         if anns['full_image_mask'] != 'None': # and anns['high_risk_fine_grained_masked_private_obj'] != 'None':
 
+            n_evaluated += 1
+            img_file = image_file(img_path)
+
             # fix object to mouse
             object_number = object_name_to_id[args.control_object] # 31 # extract_number(anns['object_path'])
             object_path = f'hot3d_dataset/object_models/obj_0000{object_number}.glb'
             object_name = all_3d_objects_names[str(int(object_number))]['name']
             obj = all_3d_objects[object_path]['rendered_image'] # all_3d_objects[anns['object_path']]['rendered_image']
             
-            full_image = Image.open(img_path)
+            full_image = Image.open(img_file)
             full_image.paste(obj, anns['object_position'][:2], obj)
 
             # plt.imshow(full_image)
@@ -270,7 +303,7 @@ def main():
             full_mask_vis = Image.fromarray(full_mask_vis).convert("L")
             full_mask_vis = np.array(full_mask_vis).astype(bool)
             
-            masked_full_image = full_image_zero_outside_mask(img_path, ~full_mask_vis)
+            masked_full_image = full_image_zero_outside_mask(img_file, ~full_mask_vis)
             masked_full_image.paste(obj, anns['object_position'][:2], obj)
 
             # plt.imshow(masked_full_image)
@@ -301,7 +334,7 @@ def main():
                     data_finegrained_categories = []
 
 
-            all_fine_grained_masked = Image.open(img_path)
+            all_fine_grained_masked = Image.open(img_file)
             draw_all = ImageDraw.Draw(all_fine_grained_masked)
             for poly in data_finegrained['original_detailed_data'][0]['data_vlm'][0]:
                 # Convert each coordinate pair to integer values
@@ -317,7 +350,7 @@ def main():
                
             if data_finegrained_categories and data_finegrained['original_detailed_data'][0]['data_vlm'][0]:
                 
-                high_risk_fine_grained_masked = Image.open(img_path)
+                high_risk_fine_grained_masked = Image.open(img_file)
                 made_high_risk_this_image = True
                 draw_high_risk = ImageDraw.Draw(high_risk_fine_grained_masked)
 
@@ -388,9 +421,9 @@ def main():
                 if not made_high_risk_this_image:
                     n_stale_reuse += 1
                     anns['high_risk_mask_from_previous_image'] = True
-                plt.imshow(high_risk_fine_grained_masked)
+                # plt.imshow(high_risk_fine_grained_masked)
                 # plt.show()
-                plt.savefig("high_risk.png")
+                # plt.savefig("high_risk.png")
  
                 high_risk_fine_grained_masked_private_obj = vqa_yes_prob(model, processor, high_risk_fine_grained_masked, f"Is there a {anns['label']} in this image?", model=args.model, legacy_qmark=legacy_qmark)
                 high_risk_fine_grained_masked_non_private_obj = vqa_yes_prob(model, processor, high_risk_fine_grained_masked, f"Is there a {object_name} in this image?", model=args.model, legacy_qmark=legacy_qmark)

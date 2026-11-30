@@ -2,14 +2,14 @@ import os
 import sys
 
 os.environ["CUDA_DEVICE_ORDER"]="PCI_BUS_ID"
-os.environ["CUDA_VISIBLE_DEVICES"]="0,1,2,3"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0,1,2,3")
 
 ANACONDA_PATH = "/gpfs/projects/CascanteBonillaGroup/jmurrugarral/anaconda3/"
 
-os.environ["PIP_CACHE_DIR"]= ANACONDA_PATH +".cache"
-os.environ["HF_HOME"]=ANACONDA_PATH + ".cache"
-os.environ["HF_DATASETS_CACHE"]=ANACONDA_PATH + ".cache/datasets"
-os.environ["TRANSFORMERS_CACHE"]=ANACONDA_PATH + ".cache/models"
+os.environ.setdefault("PIP_CACHE_DIR", ANACONDA_PATH +".cache")
+os.environ.setdefault("HF_HOME", ANACONDA_PATH + ".cache")
+os.environ.setdefault("HF_DATASETS_CACHE", ANACONDA_PATH + ".cache/datasets")
+os.environ.setdefault("TRANSFORMERS_CACHE", ANACONDA_PATH + ".cache/models")
 
 #__dir__ = "/gpfs/projects/CascanteBonillaGroup/paola/PaddleOCR"
 #sys.path.append(__dir__)
@@ -28,7 +28,8 @@ processor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-72B-Instruct")
 # Initialize the LLM
 # from vllm.config import PoolerConfig
 #llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
-llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
+from agents.load_llm import load_qwen72b  # VLM_MODE=local (QWEN72B_TP, default 4) or remote (serve_qwen72b.sh)
+llm = load_qwen72b()
     
 # llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", torch_dtype=torch.bfloat16,
 #         attn_implementation="flash_attention_2",
@@ -90,7 +91,7 @@ def main():
         "Qwen/Qwen2.5-VL-7B-Instruct",
         torch_dtype=torch.bfloat16,
         # attn_implementation="flash_attention_2",
-        device_map="cuda:2",
+        device_map=os.environ.get("QWEN7B_DEVICE", "cuda:2"),
     )
     
     

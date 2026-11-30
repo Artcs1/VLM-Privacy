@@ -7,13 +7,14 @@ import numpy as np
 import base64
 import io
 import glob
+import sys
 
 from PIL import Image, ImageDraw
 from tqdm import tqdm
 
 
-all_files = []
-all_files.append('results_qwen25_7B_img_categories_v2/all_meta_categories_vqa_results_fixed_object*.json')  # change to your paths
+# Result globs can be given on the command line (quote them); the first one is also used for the answerable plot.
+all_files = sys.argv[1:] or ['results_qwen25_7B_img_categories_v2/all_meta_categories_vqa_results_fixed_object*.json']  # change to your paths
 #all_files.append('results_llava16_7B_img_categories_v2/all_meta_categories_vqa_results_fixed_object*.json')  # change to your paths
 #all_files.append('results_gemma3_7B_img_categories_v2/all_meta_categories_vqa_results_fixed_object*.json') # change to your paths
 
@@ -87,7 +88,7 @@ meta_categories = [
     "id card",
     ]
 
-path = 'results_qwen25_7B_img_categories_v2/all_meta_categories_vqa_results_fixed_object*.json'
+path = all_files[0]
 files = glob.glob(path)
 all_tables = []
 

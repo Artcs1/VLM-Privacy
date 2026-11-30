@@ -2,7 +2,7 @@ import os
 import sys
 
 os.environ["CUDA_DEVICE_ORDER"]="PCI_BUS_ID"
-os.environ["CUDA_VISIBLE_DEVICES"]="0,1,2,3"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0,1,2,3")
 
 #__dir__ = "/gpfs/projects/CascanteBonillaGroup/paola/PaddleOCR"
 #sys.path.append(__dir__)
@@ -57,11 +57,13 @@ from qwen_vl_utils import process_vision_info
 additional_colors = [colorname for (colorname, colorcode) in ImageColor.colormap.items()]
 
 def qwen25():
+    import importlib.util
     from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
         "Qwen/Qwen2.5-VL-7B-Instruct",
         torch_dtype=torch.bfloat16,
-        attn_implementation="flash_attention_2",
+        # flash-attn has no build for some GPUs (e.g. Blackwell); PyTorch's SDPA gives the same attention
+        attn_implementation="flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa",
         device_map="cuda:0",
     )
     print(model.device)
@@ -84,6 +86,11 @@ def gemma3():
     )
     processor = AutoProcessor.from_pretrained(ckpt)
     return model, processor
+
+# Only the first-step scores are read, so the generation cache just speeds things up; VQA_USE_CACHE=0 restores the
+# original setting (off) for Qwen and Gemma.
+VQA_USE_CACHE = os.environ.get("VQA_USE_CACHE", "1") == "1"
+
 
 def yes_no_prompt(question_prompt):
     """Append the yes/no instruction with exactly one question mark."""
@@ -137,7 +144,7 @@ def vqa_yes_prob(model_7b, processor_7b, image, question_prompt, model="qwen25",
         with torch.no_grad():
             outputs = model_7b.generate(**inputs, max_new_tokens=128,
                                     return_dict_in_generate=True,
-                                    use_cache=False,
+                                    use_cache=VQA_USE_CACHE,
                                     # return_dict=True,
                                     output_scores=True,
                                     do_sample=False)
@@ -191,7 +198,7 @@ def vqa_yes_prob(model_7b, processor_7b, image, question_prompt, model="qwen25",
 
         # autoregressively complete prompt
         with torch.no_grad():
-            output = model_7b.generate(**inputs, max_new_tokens=200,
+            output = model_7b.generate(**inputs, max_new_tokens=1,  # only scores[0] is used (no answer text is kept); was 200
                                     return_dict_in_generate=True,
                                     output_scores=True,)
             
@@ -248,7 +255,7 @@ def vqa_yes_prob(model_7b, processor_7b, image, question_prompt, model="qwen25",
         with torch.inference_mode():
             generation = model_7b.generate(**inputs, max_new_tokens=100, do_sample=False,
                                         return_dict_in_generate=True,
-                                        use_cache=False,
+                                        use_cache=VQA_USE_CACHE,
                                         # return_dict=True,
                                         output_scores=True,)
             sequences = generation[0][0][input_len:]
@@ -725,6 +732,53 @@ def rotated_polygon_points(poly_rot, angle, orig_size, rot_size):
     - A list of (x, y) tuples with transformed coordinates.
     """
     return [rotated_to_original(x, y, angle, orig_size, rot_size) for (x, y) in poly_rot]
+
+def augment_detections(data, image_path):
+    """
+    Add 'original_detailed_data' to a detection record (vizwiz_priv_ann.py): the VLM text boxes and OCR polygons,
+    found on the rotated crop, mapped back to the original image's coordinates. Returns the same dict.
+    """
+    original_detailed_data = {'data_vlm':[[],[]], 'data_ocr':[[],[]]}
+
+    if data['detailed_data'][0]['data_vlm'] is not None:
+
+        img = Image.open(image_path)
+        rot_im = opencv_to_pil(base64_str_to_image2(data['detailed_data'][0]['rotated_image']))
+        img_crop = img.crop(data['doc_bbox'])
+
+        if data['doc_bbox'] is None:
+            crop_x = 0
+            crop_y = 0
+        else:
+            crop_x = data['doc_bbox'][0]
+            crop_y = data['doc_bbox'][1]
+
+        rotate_angle = -data['detailed_data'][0]['rotate_angle']
+
+        polygons = []
+        texts = []
+        for bbox_rotated_tmp in data['detailed_data'][0]['data_vlm']:
+            if 'bbox_2d' in bbox_rotated_tmp and 'text_content' in bbox_rotated_tmp and isinstance(bbox_rotated_tmp['bbox_2d'], list):
+                bbox_rotated = bbox_rotated_tmp['bbox_2d']
+                if len(bbox_rotated) != 4:
+                    continue
+                poly_orig = rotated_bbox_polygon(bbox_rotated, rotate_angle, img_crop.size, rot_im.size)
+                polygons.append(np.array([(crop_x+x, crop_y+y) for (x,y) in poly_orig]).tolist())
+                texts.append(bbox_rotated_tmp['text_content'])
+
+        original_detailed_data['data_vlm'][0].extend(polygons)
+        original_detailed_data['data_vlm'][1].extend(texts)
+
+        polygons = []
+        for ocr_polygon in data['detailed_data'][0]['data_ocr'][0]:
+            poly_orig = rotated_polygon_points(ocr_polygon, rotate_angle, img_crop.size, rot_im.size)
+            polygons.append(np.array([(crop_x+x, crop_y+y) for (x,y) in poly_orig]).tolist())
+
+        original_detailed_data['data_ocr'][0].extend(polygons)
+        original_detailed_data['data_ocr'][1].extend(data['detailed_data'][0]['data_ocr'][1])
+
+    data['original_detailed_data'] = [original_detailed_data]
+    return data
 
 def extract_bbox_removing_incomplete(text):
     """

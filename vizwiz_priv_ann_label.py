@@ -2,7 +2,7 @@ import os
 import sys
 
 os.environ["CUDA_DEVICE_ORDER"]="PCI_BUS_ID"
-os.environ["CUDA_VISIBLE_DEVICES"]="0,1,2,3"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0,1,2,3")
 
 from transformers import AutoProcessor
 from vllm import LLM, SamplingParams
@@ -18,7 +18,8 @@ processor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-72B-Instruct")
 # Initialize the LLM
 # from vllm.config import PoolerConfig
 #llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
-llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", tensor_parallel_size=4, dtype=torch.bfloat16) # , task="generate", override_pooler_config=PoolerConfig(pooling_type="ALL"))
+from agents.load_llm import load_qwen72b  # VLM_MODE=local (QWEN72B_TP, default 4) or remote (serve_qwen72b.sh)
+llm = load_qwen72b()
     
 # llm = LLM(model="Qwen/Qwen2.5-VL-72B-Instruct", torch_dtype=torch.bfloat16,
 #         attn_implementation="flash_attention_2",
