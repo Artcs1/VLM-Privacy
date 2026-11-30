@@ -103,6 +103,40 @@ python3 vizwiz_vqa_all_fixed_object.py --control_object [mouse|wooden spoon|puzz
 python3 vizwiz_process_statistics.py
 ```
 
+### Reproducing Table 3 (steps 6 and 7 only)
+
+Table 3 needs only steps 6 and 7 when the outputs of steps 1–5 are available (`results_qwen_72B_labels`,
+`results_qwen_72B_creditcards_labels`, `results_qwen_72B_img_categories`, `results_qwen_72B{,_creditcards}_augmented`)
+together with the images in `BIV-Priv_Image/all_images`. If only the step-1 detection folders were kept,
+`python3 rebuild_augmented.py` rebuilds the `*_augmented` folders without a model. The launchers activate the conda
+env `py10-vlm-bw` (`setup_py10-vlm-bw.sh`); edit that line for another env. Run them inside tmux; each job writes its
+own log under `logs/`.
+
+| Script | What it does |
+|---|---|
+| `run_table3_qwen25_multigpu.sh` | Qwen2.5-VL-7B, 8 control objects, twice: `--legacy all` (the paper's code) and with every fix on. `GPUS="0 1 2" PER_GPU=2 bash run_table3_qwen25_multigpu.sh` |
+| `run_table3_llava_gemma.sh` | The same for LLaVA-1.6 and Gemma-3. `GPUS="0 1 2" PER_GPU=1 MODELS="gemma3 llava16" bash run_table3_llava_gemma.sh` |
+| `run_table3_relabel40.sh` | Optional: the 40 images step 5 skipped, relabeled by `relabel_missing.py` (labels in `results_qwen_72B_img_categories_relabel/`), for the 3 models in both modes. Needed only for the `*_relabel40` and `*_complete` rows below. |
+| `run_table3_qwen25_resume.sh` | Not needed for a fresh run: it restarted the Qwen runs that the first launcher had not finished, plus a check that the faster scoring gives the same answers. Use it as a template to rerun single jobs. |
+
+Results go to `results_<model>_7B_img_categories_v2{,_fixed}_noanswerable/` (and `..._relabel40/`). Then
+```
+python3 table3_variants.py --json table3_variants.json
+```
+prints every variant of Table 3 per model (mean over the control objects; `--json` also saves the std), reading only
+the result files:
+
+| Row | Images | Meaning |
+|---|---|---|
+| `legacy` | 826 | the paper's code; 169 images are scored on the previous image's High-Risk mask (stale mask) |
+| `legacy_nobug3` | 657 | legacy without those 169 images |
+| `fixed` | 657 | every fix on; images without a High-Risk mask are left out |
+| `*_relabel40` | 697 | + the 40 relabeled images |
+| `*_footnote3` | 786 | + the 129 images with no detected text, High-Risk = Full (paper footnote 3) |
+| `*_complete` | 826 | + both |
+
+`*_relabel40` and `*_complete` appear only after `run_table3_relabel40.sh` has finished.
+
 
 ## Citation
 

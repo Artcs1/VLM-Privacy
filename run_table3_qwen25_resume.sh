@@ -1,4 +1,5 @@
 #!/bin/bash
+# Not needed for a fresh run (use run_table3_qwen25_multigpu.sh): this restarted the jobs that run had not finished.
 # Restart of the Qwen2.5-VL-7B Table 3 runs on the faster code (generation cache on; same scores): the 2 legacy and 8
 # fixed runs that had not finished under run_table3_qwen25_multigpu.sh, plus a rerun of the finished legacy mouse run
 # into its own folder to check the fast code against the slow one on all images. Jobs are dealt round-robin to $GPUS,
