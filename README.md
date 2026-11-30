@@ -60,6 +60,16 @@ bash download_bivprig.sh
 
 We use 4 A100 with 80GB of VRAM
 
+Steps 1, 2, 4 and 5 run Qwen2.5-VL-72B in bf16, whose weights alone take about 145 GB, so the GPUs together need
+roughly 160 GB or more. With fewer than 4 GPUs, set the tensor-parallel size (it must divide 8, the model's number of
+KV heads) and, if memory is tight, a shorter context:
+```
+CUDA_VISIBLE_DEVICES=0,1 QWEN72B_TP=2 QWEN72B_MAX_LEN=32768 python3 vizwiz_priv_ann.py
+```
+This ran on 2 RTX PRO 6000 (96 GB each). To load the model once for all steps, start a vLLM server on those 2 GPUs
+(`GPUS=0,1 bash serve_qwen72b.sh`) and run each step with `VLM_MODE=remote` (see `agents/load_llm.py`). Step 6 uses
+only the 7B models and needs one GPU.
+
 1. Compute detections
 ```
 python3 vizwiz_priv_ann.py
